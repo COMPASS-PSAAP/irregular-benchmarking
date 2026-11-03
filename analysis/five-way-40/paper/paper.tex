@@ -36,7 +36,8 @@ alltoallv, and MPI Advance locality-aware aggregation), and seven ways of runnin
 halo exchange, from a replay of Vernier's job-wide histograms up to ABCG's conjugate
 gradient (CG) iteration. Normality is rejected in 86\% of configurations on run time and
 in 62\% on its logarithm, largely because MPI and STANDARD runs lose whole multiples of
-0.160\,s. A paired $t$-test on log time nevertheless keeps close to its nominal 5\% false
+0.160\,s, waits of the Omni-Path PSM2 library's error-check timer that occur when one rank
+receives from more than about 64 to 96 others. A paired $t$-test on log time nevertheless keeps close to its nominal 5\% false
 positive rate and replicates its verdicts as well as rank-based tests do, while a $t$-test
 on raw time does not, and with stalls present no test detects a true 10\% difference
 reliably with 40 allocations. ABCG's standalone SpMV exchange reaches the same verdict as
@@ -284,8 +285,16 @@ coherence up to 0.995 (\cref{fig:stallhist}). Among the replay and persistent AB
 LOCALITY run does. Where stalls are common they are not outliers but most of the time. At
 4-node crankseg\_2, the \pmrep's MPI and STANDARD runs lose up to 432 stalls in 440
 iterations, and its LOCALITY runs none (\cref{fig:stallsteps}). Neither launch start time,
-any single node, nor the preceding run predicts which launches stall, and the cause is
-unknown~\cite{ladderreport}.
+any single node, nor the preceding run predicts which launches stall.
+
+Separate experiments have since traced the stalls to the Omni-Path PSM2
+library~\cite{stallreport,reproreport}. Each stall is a wait of a whole multiple of the minimum
+of PSM2's error-check timer, 0.160\,s by default, and a shorter minimum shortens it. It occurs
+when one rank receives eager messages from more than about 64 to 96 distinct off-node ranks in
+the same exchange, and it occurs with PSM2 called directly, without any MPI library.
+Locality-aware aggregation passes each node's off-node messages through a few ranks, which
+reduces the number of ranks each rank receives from; in a separate 8-node test on crankseg\_2,
+no LOCALITY run stalled under any PSM2 setting~\cite{reproreport}.
 % src: stall_quantum.csv (447 rows, 61 > 0.5, best period median 0.1600, max 0.9952); slow_runs.csv / runs.csv (266 of 9,600; 0 LOCALITY); stall_steps figure (pm 4n crankseg_2, max 432, n = 440)
 
 A stall distribution of this kind is a mixture: a narrow fast component, plus a component
@@ -599,8 +608,8 @@ normal-theory sample sizes do not.
 \paragraph{Variability on shared HPC systems:} Skinner and Kramer and Bhatele et al.\
 attributed run-time variability on HPC systems to contention from other jobs and system
 activity~\cite{skinner2005understanding,bhatele2013there}. The 0.160\,s stalls here are
-not predicted by the time, the nodes, or the preceding run, and we have not identified
-their source.
+not predicted by the time, the nodes, or the preceding run; they are waits of PSM2's error-check
+timer that occur when many ranks send to one~\cite{stallreport,reproreport}.
 
 \paragraph{Benchmarks as stand-ins:} Collom et al.\ compared locality-aware and standard
 neighbor collectives on SpMV and AMG patterns~\cite{collom2023}, and Vernier was designed to
@@ -631,7 +640,12 @@ differences rather than seen in single iterations. Second, the campaign covers o
 one MPI library, and allocations spanning one day. Third, we identified candidate
 mechanisms for the MPI versus STANDARD bias and for the replay's slower locality-aware path
 from the code but did not isolate them, which requires runs that remove one difference at
-a time, such as an unpack added to ABCG or a replay without Cabana.
+a time, such as an unpack added to ABCG or a replay without Cabana. Fourth, every run used
+PSM2's default error-check timer. With a 1\,ms minimum the stalls disappear from both the replay
+and ABCG, ordinary iterations become 21 to 30\% slower, and on crankseg\_2 at 8 nodes the
+replay's lead for LOCALITY over MPI shrinks from 6.3 to 1.4 times~\cite{reproreport}, so
+verdicts that involve a stalling arm partly measure stall avoidance. Repeating the campaign at a
+1\,ms minimum would separate the two.
 
 \bibliographystyle{plain}
 \bibliography{references}

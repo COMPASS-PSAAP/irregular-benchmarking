@@ -44,7 +44,8 @@ Every stand-in prefers MPI Advance's non-aggregating alltoallv where CG is faste
 plain MPI, at a cost of at most 4.2\%. Finally, 266 of 9,600 MPI and STANDARD runs lost
 whole multiples of 0.160\,s inside the timed loop; these stalls decide CG's arm ordering
 on the crankseg matrices at 2 nodes, and the aggregate-histogram replay almost never
-shows them. We have not identified their cause.
+shows them. Later experiments traced them to the error-check timer of the Omni-Path PSM2
+library, which stalls an exchange when one rank receives from more than about 64 to 96 others.
 \end{abstract}
 
 \section{Introduction}
@@ -253,7 +254,12 @@ the fine replay, and ABCG's SpMV exchange is 4 to 23 times the fastest launch's.
 Neither launch start time (Spearman $|\rho| \le 0.12$, $p \ge 0.45$ at every node
 count) nor membership of any one node (124 nodes tested, smallest Bonferroni-corrected
 $p = 0.73$) predicts which launches stall. The kind of the preceding run shows no
-consistent association with stalling. We do not know the cause. The five-times-median
+consistent association with stalling. Later experiments traced the stalls to the Omni-Path PSM2
+library~\cite{stallreport,reproreport}: each is a wait of a whole multiple of the minimum of
+PSM2's error-check timer, 0.160\,s by default, and it occurs when one rank receives eager
+messages from more than about 64 to 96 distinct off-node ranks in the same exchange, with or
+without an MPI library above PSM2. Aggregation reduces the number of ranks each rank receives
+from, which is consistent with LOCALITY never stalling. The five-times-median
 rule used in the robustness checks below does not remove the stalls in combinations
 where they inflate the median itself.
 % src: launch_stall_score.csv; slow_by_node.csv; slow_by_predecessor.csv
@@ -536,10 +542,12 @@ here says the arm orderings hold on another machine. We also did not record Dane
 interconnect. Fourth, the campaign runs three arms rather than the plan's five, no
 one-sided arm, and no combined Vernier manager. Fifth, CG never converged within 500
 iterations on these matrices, so CG time here is time per fixed iteration, not time to
-solution. Finally, we do not know what causes the 0.160\,s stalls, so we cannot say
-whether they belong to Dane, to Open MPI 4.1.2, to these patterns, or to the up to 16
-launches running at once. Timing individual iterations of the 4-node crankseg\_2 MPI runs
-would show whether single iterations take about 160\,ms.
+solution. Finally, every run used PSM2's default error-check timer, whose waits are the
+0.160\,s stalls~\cite{stallreport,reproreport}. With a 1\,ms minimum the stalls disappear and
+ordinary iterations become 21 to 30\% slower. In a 160-allocation replay campaign at that
+minimum, the replay's fastest arm changed from LOCALITY to STANDARD at 6 of 48 combinations,
+including the crankseg matrices at 2 nodes~\cite{stallreport}, so the choices here that rest on
+stalls may not hold at a 1\,ms minimum.
 
 \section{Conclusion}
 \label{sec:conclusion}
@@ -560,7 +568,8 @@ was fastest on MPI, at a cost to CG of 0.1 to 4.2\%. Finally, 266 of 9,600 MPI a
 STANDARD runs lost whole multiples of 0.160\,s inside the timed loop. By median,
 LOCALITY was CG's fastest arm on the crankseg matrices at 2 nodes, but on each arm's
 fastest 10\% of launches MPI was, so these stalls decided that ordering. The aggregate
-replay almost never stalled, and we have not identified the cause of the stalls.
+replay almost never stalled. The stalls were later traced to the error-check timer of the
+Omni-Path PSM2 library~\cite{stallreport,reproreport}.
 
 \bibliographystyle{plain}
 \bibliography{references}
