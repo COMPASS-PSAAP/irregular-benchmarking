@@ -395,6 +395,44 @@ void writeIterFiles(const std::string &name, int sample, const IterLog &log, int
     }
 }
 
+// --per-iter: after the sample (outside every timed interval), rank 0 prints one line
+// per gather, "per_iter PATTERN SAMPLE RANK GATHER PHASE APPLY_MS ITER_MS", for itself
+// under "zero" and for every rank, in rank order, under "all". GATHER counts from 0,
+// window first. The lines do not start with "(" so summary-row parsers skip them.
+void printPerIter(const std::string &name, int sample, const std::vector<double> &apply_ms,
+                  const std::vector<double> &iter_ms, int comm_rank, int comm_size) {
+    const int count = nwindow + ntimed;
+    const int nranks = per_iter == "all" ? comm_size : 1;
+    std::vector<double> all_apply, all_iter;
+    if (per_iter == "all") {
+        if (comm_rank == 0) {
+            all_apply.resize(static_cast<std::size_t>(count) * comm_size);
+            all_iter.resize(static_cast<std::size_t>(count) * comm_size);
+        }
+        MPI_Gather(apply_ms.data(), count, MPI_DOUBLE, all_apply.data(), count, MPI_DOUBLE, 0, MPI_COMM_WORLD);
+        MPI_Gather(iter_ms.data(), count, MPI_DOUBLE, all_iter.data(), count, MPI_DOUBLE, 0, MPI_COMM_WORLD);
+    } else if (comm_rank == 0) {
+        all_apply = apply_ms;
+        all_iter = iter_ms;
+    }
+    if (comm_rank != 0) {
+        return;
+    }
+    static bool header_printed = false;
+    if (!header_printed) {
+        printf("per_iter pattern sample rank gather phase apply_ms iter_ms\n");
+        header_printed = true;
+    }
+    for (int r = 0; r < nranks; ++r) {
+        for (int i = 0; i < count; ++i) {
+            const std::size_t k = static_cast<std::size_t>(r) * count + i;
+            printf("per_iter %s %d %d %d %s %.6f %.6f\n", name.c_str(), sample, r, i,
+                   i < nwindow ? "window" : "timed", all_apply[k], all_iter[k]);
+        }
+    }
+    fflush(stdout);
+}
+
 struct SampleTimings {
     double halo = -1.0;
     double resize = -1.0;
@@ -407,6 +445,10 @@ struct SampleTimings {
     double timed_apply = -1.0;
     double nosy_count = 0.0;
     IterLog iters; // filled only under --iter-prefix
+    // --per-iter: this rank's time of every gather, apply alone and through the -b
+    // barrier; filled on rank 0 under "zero", on every rank under "all".
+    std::vector<double> per_iter_apply_ms;
+    std::vector<double> per_iter_ms;
 };
 
 // Copied and adapted from
@@ -448,6 +490,11 @@ SampleTimings runSample(int num_tuple,
     if (record) {
         timings.iters.reserve(nwindow + ntimed);
     }
+    const bool per_iter_record = per_iter == "all" || (per_iter == "zero" && comm_rank == 0);
+    if (per_iter_record) {
+        timings.per_iter_apply_ms.reserve(nwindow + ntimed);
+        timings.per_iter_ms.reserve(nwindow + ntimed);
+    }
     if (record && iter_raw) {
         timings.iters.offsets_before = measureClockOffsets(comm_rank, comm_size);
     }
@@ -478,6 +525,10 @@ SampleTimings runSample(int num_tuple,
         }
         if (record) {
             timings.iters.record(wall, apply_only, elapsed);
+        }
+        if (per_iter_record) {
+            timings.per_iter_apply_ms.push_back(apply_only);
+            timings.per_iter_ms.push_back(elapsed);
         }
     }
     if (record && iter_raw) {
@@ -866,6 +917,9 @@ void run_benchmark() {
                            name.c_str(), q, startup, n_budget, calc_budget_s, nwindow);
                 }
                 fflush(stdout);
+            }
+            if (!per_iter.empty()) {
+                printPerIter(name, sample_iter, timings.per_iter_apply_ms, timings.per_iter_ms, comm_rank, comm_size);
             }
             if (!iter_prefix.empty()) {
                 // Rank 0 writes every file, so its elapsed time is the whole cost; printed so

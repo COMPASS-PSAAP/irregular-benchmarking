@@ -91,6 +91,7 @@ make
 | | `--iter-prefix` | Record every gather's time and write `PREFIX_<pattern>_s<sample>.iter.npy` after each sample (see below) | off |
 | | `--iter-raw` | With `--iter-prefix`, also write `.raw.npy` with every rank's rows and `.offsets.npy` with their clock offsets | off |
 | | `--iter-compress` | With `--iter-prefix`, gzip the files (`.npy.gz`) | off |
+| | `--per-iter` | `zero` or `all`: print every gather's time as `per_iter` lines after each sample, rank 0's own or every rank's (see below) | off |
 | `-d` | `--distribution` | Accepted for `gaussian`\|`empirical`\|`static` but not currently consumed by the benchmark loop | `gaussian` |
 
 For each pattern in the config file, the benchmark draws `--samples` random
@@ -194,6 +195,24 @@ between the barrier and `start_s`. `start_s` is float64 epoch seconds and quanti
 at about 0.24 µs. ABCG's `benchmark_spmv` writes the same files, and its
 `benchmark_cg_pilot` writes `iter_*` and `slowest_rank`/`iter_min_rank` only (it
 has no barrier to stop before).
+
+`--per-iter zero|all` is the light version, written to stdout. Each rank keeps
+its own time of every gather (16 bytes per gather, reserved before the loop):
+`apply_ms`, the apply alone, and `iter_ms`, through the `-b` barrier. Under `-b`
+the barrier is the point: rank 0's `iter_ms` is the gather's time to about the
+slowest rank, the max over ranks, at no cost beyond rank 0's own timer. After the
+sample (outside every timed interval) rank 0 prints one line per gather,
+
+    per_iter PATTERN SAMPLE RANK GATHER PHASE APPLY_MS ITER_MS
+
+with `GATHER` counting from 0, window gathers first, and `PHASE` `window` or
+`timed`; a `per_iter pattern sample rank ...` header line comes first, once per
+run. `zero` prints rank 0's lines only and adds no communication. `all` records on
+every rank and gathers the rows to rank 0 with two `MPI_Gather` calls, then prints
+every rank's lines in rank order: ranks x gathers lines per sample, so for
+targeted runs. The lines do not start with `(`, so parsers of the summary rows skip
+them. Rank 0's `iter_ms` over the window and timed gathers sum to its own
+`startupWindow` and `timedTotal`, which lie between those rows' min and max.
 
 ### Matrix input
 

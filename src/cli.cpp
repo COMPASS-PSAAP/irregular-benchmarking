@@ -71,6 +71,8 @@ void parseArgs(int argc, char **argv) {
         TCLAP::SwitchArg iterRawArg("", "iter-raw", "With --iter-prefix, also write PREFIX_PATTERN_sSAMPLE.raw.npy with every rank's rows and .offsets.npy with each rank's clock offset", false);
         TCLAP::SwitchArg iterCompressArg("", "iter-compress", "With --iter-prefix, gzip the files (.npy.gz); on Dane it saved about 1.27x and did not shorten the write", false);
 
+        TCLAP::ValueArg<std::string> perIterArg("", "per-iter", "Print every gather's time as per_iter lines after each sample: zero (rank 0's own) or all (every rank's, sent to rank 0 after the sample)", false, "", "zero|all");
+
         TCLAP::SwitchArg reportParamsArg("r", "report-params", "Enables parameter reporting for use with analysis scripts", false);
         TCLAP::ValueArg<std::string> distributionArg("d", "distribution", "Choose from: gaussian (default), empirical or static", false, "gaussian", "string");
         TCLAP::ValueArg<std::string> splitArg("s", "split-type", "Choose from: SOCKET|S|s (default), NUMA|U|u or NODE|N|n", false, "SOCKET", "string");
@@ -113,6 +115,7 @@ void parseArgs(int argc, char **argv) {
         cmd.add(iterPrefixArg);
         cmd.add(iterRawArg);
         cmd.add(iterCompressArg);
+        cmd.add(perIterArg);
         cmd.add(nosyPercentArg);
         cmd.add(nosyTimeArg);
 
@@ -128,6 +131,10 @@ void parseArgs(int argc, char **argv) {
         iter_compressed = iterCompressArg.getValue();
         if (iter_prefix.empty() && (iter_raw || iter_compressed)) {
             exitError("ERROR: --iter-raw and --iter-compress need --iter-prefix\n");
+        }
+        per_iter = perIterArg.getValue();
+        if (!per_iter.empty() && per_iter != "zero" && per_iter != "all") {
+            exitError("ERROR: --per-iter takes zero or all\n");
         }
 
         nosy_percent = nosyPercentArg.getValue();
@@ -350,6 +357,9 @@ void parseArgs(int argc, char **argv) {
                     printf("-iter prefix: %s\n", iter_prefix.c_str());
                     printf("-iter raw: %s\n", iter_raw ? "true" : "false");
                     printf("-iter compressed: %s\n", iter_compressed ? "true" : "false");
+                }
+                if (!per_iter.empty()) {
+                    printf("-per iter: %s\n", per_iter.c_str());
                 }
                 // Rank 0 added rank 0 above, so this is the base seed either way.
                 printf("-seed: %i%s\n", seed, unique_seed ? " (per rank: seed + rank)" : "");

@@ -52,6 +52,10 @@ extern std::string iter_prefix;
 extern bool iter_raw;
 extern bool iter_compressed;
 
+// --per-iter: print every gather's time after each sample, "zero" for rank 0's own,
+// "all" for every rank's (empty: off)
+extern std::string per_iter;
+
 // Noisy-neighbor options
 extern int nosy_percent;
 extern int nosy_time_ms;

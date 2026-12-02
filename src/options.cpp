@@ -23,5 +23,7 @@ std::string iter_prefix = "";
 bool iter_raw = false;
 bool iter_compressed = false;
 
+std::string per_iter = "";
+
 int nosy_percent = 0;
 int nosy_time_ms = 0;
